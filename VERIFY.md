@@ -1,0 +1,22 @@
+# Verifying a release
+
+Use disposable local repositories with at least one commit. Keep existing work open. Use ordinary permissions for the initial checks and inspect any native requests yourself.
+
+| Check | Expected result |
+| --- | --- |
+| Install a clean build and run `ai-trio setup` twice | One pair of menu entries. Existing custom programs remain intact |
+| Start `ai-trio demo` from a nested directory | One repository space, one task tab, three independent session IDs and three interactive terminals. Planner starts focused on the left |
+| Run `ai-trio demo` again | The same UUIDs and process IDs appear. Compare `ai-trio status demo`, `herdr-app ls` and `hc get TERMINAL` |
+| Run `ai-trio demo --tabs`, then `ai-trio demo` | Sessions move to separate tabs, then return to the split without restarting |
+| Close an idle Worker, then run `ai-trio repair demo` | Worker reopens with the same UUID. Planner and Reviewer retain their processes |
+| Run `ai-trio workspace demo` twice | A single detached worktree appears in `git worktree list`. Existing edits in it survive |
+| Run the same task name in another checkout | Distinct role IDs, space and checkout-specific settings |
+| Use each Herdr menu item | Each starts a fresh trio in the current project. Check the native mode and handle first-run prompts manually |
+| Ask Planner to send a unique token through Worker and Reviewer | Each peer sees the correct sender. Planner receives the acknowledgment in its original terminal |
+| Uninstall the integrations in the test profile | Managed skills and menu entries disappear. Unrelated entries remain |
+
+## Initial macOS checks
+
+The development run exercised two disposable Git repositories, including a path with a space. It covered a cold Herdr launch, native program entry commands, Codex identity reuse, tab conversion, missing-worker recovery, worktree reuse, and a round trip through all three Codex roles in both standard and Full Access modes.
+
+The Claude Code entry launched three independent processes with the expected arguments. The test ended at Claude's native trust prompt for the new checkout. Interactive Claude messaging and resumption in the portable build remain unverified. Linux CI exercises the noninteractive suite only.

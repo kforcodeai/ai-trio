@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ai-trio"
+version = "0.1.0"
+description = "Launch a planner, worker and reviewer in three interactive Herdr panes."
+readme = "README.md"
+license = {file = "LICENSE"}
+requires-python = ">=3.11"
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/kforcodeai/ai-trio"
+
+[project.scripts]
+ai-trio = "ai_trio.cli:main"
+ai-trio-launch = "ai_trio.cli:main"
+
+[tool.setuptools.package-data]
+ai_trio = ["resources/*.md"]
+
+[tool.ruff]
+line-length = 100
