@@ -192,7 +192,10 @@ class ReviewTests(unittest.TestCase):
             self.assertNotIn("__ARGV__", (folder / "main.js").read_text())
             self.assertEqual(read(folder / "mod.json")["palette"][0]["group"], "AI Trio")
         menu = read(keys.parent / "programs.json")["programs"]
-        self.assertEqual({entry["run"][-1] for entry in menu.values()}, {"--" + x for x in ENGINES})
+        self.assertEqual(menu["ai-trio-portable-config"]["run"], ["ai-trio-launch", "menu"])
+        self.assertEqual(
+            {entry["run"][-1] for entry in menu.values()}, {"menu", *("--" + x for x in ENGINES)}
+        )
         cli.run(["uninstall"])
         self.assertEqual(read(keys), original)
         self.assertFalse(list((keys.parent / "mods").glob("*/main.js")))

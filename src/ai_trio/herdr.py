@@ -1,4 +1,4 @@
-"""Native Herdr layout and terminal identity checks. No keystroke injection."""
+"""Native Herdr layout and terminal identity checks."""
 
 import json
 import os
@@ -75,7 +75,7 @@ def internal(task, operation, arg):
         arg,
         str(home()),
         task.project.key,
-        str(sessions.profile(task.engine)),
+        sessions.profile_key(task),
     ]
 
 
@@ -125,10 +125,10 @@ def locate(task, snapshot=None):
     adopted = read(link) if link.exists() else {}
     registry = (
         {int(c["pid"]): c.get("sessionId") for c in sessions.claude_registry()}
-        if task.engine == "claude"
+        if "claude" in task.team
         else {}
     )
-    if task.engine == "cursor":
+    if "cursor" in task.team:
         from .cursor import processes
 
         pids = processes(task)
@@ -138,18 +138,19 @@ def locate(task, snapshot=None):
         if not args:
             continue
         for role, uid in ids.items():
-            if task.engine == "codex":
+            if task.agent(role) == "codex":
+                if fg.get("name") != "codex":
+                    continue
                 owner = {
                     "address": address,
                     "pid": fg.get("pid"),
                     "created": term["created_ms"],
                     "uid": uid,
                 }
-                match = fg.get("name") == "codex" and (
-                    ["resume", uid] in (args[1:3], args[2:4])
-                    or (role == "planner" and owner == adopted)
+                match = ["resume", uid] in (args[1:3], args[2:4]) or (
+                    role == "planner" and owner == adopted
                 )
-            elif task.engine == "cursor":
+            elif task.agent(role) == "cursor":
                 match = role in pids and pids[role] == fg.get("pid")
             else:
                 match = registry.get(fg.get("pid")) == uid or (
@@ -160,6 +161,27 @@ def locate(task, snapshot=None):
                 require(role not in found, f"Duplicate live {role}. Resolve the conflict first.")
                 found[role] = address
     return found
+
+
+def send_claude(task, role, message):
+    """Deliver to a registered, idle Claude session. Never answer a native dialog."""
+    from .ws.view import safe
+
+    snapshot = terminals()
+    address = locate(task, snapshot).get(role)
+    require(address, f"Cannot locate Claude {role}. Run {task.resume_command}.")
+    terminal = snapshot[address]
+    pid = terminal["foreground"]["pid"]
+    uid = task.data()[role]
+    require(
+        any(int(c["pid"]) == pid and c.get("sessionId") == uid for c in sessions.claude_registry()),
+        f"Claude {role} has not registered yet.",
+    )
+    require(
+        terminal.get("reported") and (terminal.get("status") or {}).get("state") == "idle",
+        f"Wait for Claude {role} to be idle, then retry the handoff.",
+    )
+    capture("hc", "send", "--if", "idle", address, safe(message), cwd=task.project.root, timeout=20)
 
 
 def positions():
@@ -270,7 +292,8 @@ def arrange(task, targets, tabs):
     pos = positions()
     for role, address in targets.items():
         _, tab, pane = pos[address]
-        command("pane.rename", pane=pane, name=role.title())
+        title = role.title() + (f" · {task.agent(role)}" if task.mixed else "")
+        command("pane.rename", pane=pane, name=title)
         if tabs or role == "planner":
             command("tab.rename", id=tab, name=f"{task.title}-{role}" if tabs else task.title)
     focus(planner, unzoom=True)
@@ -329,13 +352,14 @@ def open_roles(task, tabs=False):
     wait_for(
         lambda: locate(task) == targets and len(sessions.running(task)) == 3,
         "Startup is incomplete. Check the panes for native prompts, then retry the same task.",
-        timeout=90 if task.engine == "cursor" else 30,
+        timeout=90 if "cursor" in task.team else 30,
     )
     require(len(set(targets.values())) == 3, "Expected three distinct terminals.")
     arrange(task, targets, tabs)
-    if task.engine == "codex" and not task.project.full and not relay.active(task):
+    if "codex" in task.team and not task.project.full and not relay.active(task):
         for role in ROLES:
-            relay.outbox(task, role).mkdir(parents=True, mode=0o700, exist_ok=True)
+            if task.agent(role) == "codex":
+                relay.outbox(task, role).mkdir(parents=True, mode=0o700, exist_ok=True)
         background(internal(task, "_relay", "text"), task.project.root)
         wait_for(lambda: relay.active(task), "Could not start the local message relay.")
 
@@ -350,7 +374,7 @@ def launch_menu(task):
     require(not task.path.exists(), "Task name collision. Try again.")
     sessions.prepare(task)
     command("tab.rename", id=pos[address][1], name=task.title)
-    if task.engine == "cursor":
+    if task.team.planner == "cursor":
         return lambda: start_peers(task, address)
     start_peers(task, address)
 
@@ -364,6 +388,6 @@ def finish_menu(task, address):
     wait_for(
         lambda: locate(task).get("planner") == address and "planner" in sessions.running(task),
         "Cannot identify the menu planner.",
-        timeout=90 if task.engine == "cursor" else 30,
+        timeout=90 if task.team.planner == "cursor" else 30,
     )
     open_roles(task)

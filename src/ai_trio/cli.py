@@ -8,11 +8,13 @@ import sys
 import uuid
 from importlib.metadata import version
 
-from . import herdr, relay, sessions
+from . import config, herdr, relay, sessions
 from .project import ENGINES, ROLES, Project, Task, TrioError, capture, lock, require, write
 from .setup import integrations
 
 COMMANDS = (
+    "init",
+    "config",
     "ws",
     "setup",
     "uninstall",
@@ -33,7 +35,7 @@ COMMANDS = (
 
 def check_tools(engines):
     errors = []
-    for engine in ("git", "hc", "herdr-app", *engines):
+    for engine in ("git", "hc", "herdr-app", *dict.fromkeys(engines)):
         program = "cursor-agent" if engine == "cursor" else engine
         try:
             print(capture(program, "--version").splitlines()[0])
@@ -69,24 +71,27 @@ def status(task):
     roles = task.data()
     require(task.path.exists(), f"No saved {task.engine} trio named {task.name} in this checkout.")
     live = sessions.running(task)
-    print(f"{task.engine} / {task.name}  {task.project.root}")
+    print(f"{task.name}  {task.project.root}")
+    print(task.team.summary())
     path = task.worktree
     if path.is_dir():
         print("Worker checkout:", path)
-    if task.engine == "cursor":
-        print("New launches use Cursor Agent's configured model and permissions.")
-    else:
+    if "cursor" in task.team:
+        print("Cursor Agent uses its own model and permissions.")
+    if any(engine != "cursor" for engine in task.team):
         permissions = "Full Access" if task.project.full else "standard permissions"
-        efforts = ", ".join(f"{role}={sessions.ROLE_EFFORT[role]}" for role in ROLES)
+        efforts = ", ".join(
+            f"{r}={sessions.ROLE_EFFORT[r]}" for r in ROLES if task.agent(r) != "cursor"
+        )
         print(f"New launches: {permissions} | reasoning effort: {efforts}")
     registered = (
         {item.get("sessionId") for item in sessions.claude_registry()}
-        if task.engine == "claude"
+        if "claude" in task.team
         else set()
     )
     for role in ROLES:
         state = "open" if role in live else "closed"
-        if task.engine == "claude" and state == "open" and roles.get(role) not in registered:
+        if task.agent(role) == "claude" and state == "open" and roles.get(role) not in registered:
             state = "starting (check native prompts)"
         print(f"  {task.prefix}-{role}  {state}  {roles.get(role, 'unregistered')}")
 
@@ -96,11 +101,11 @@ def invoke_internal(args):
     action, root, engine, name, arg, state, key, profile = args
     os.environ["AI_TRIO_HOME"] = state
     project = Project.discover(root)
+    task = Task(project, engine, name)
     require(
-        project.key == key and str(sessions.profile(engine)) == profile,
+        project.key == key and sessions.profile_key(task) == profile,
         "Checkout or agent profile changed. Check your Herdr environment.",
     )
-    task = Task(project, engine, name)
     if action == "_feedback":
         from .review import feedback
 
@@ -117,7 +122,7 @@ def invoke_internal(args):
 def parse(args):
     parser = argparse.ArgumentParser(
         prog="ai-trio",
-        description="Open or restore three interactive sessions in a Git checkout.",
+        description="Run ai-trio init to choose CLIs in .ai-trio.toml, then ai-trio TASK to open or restore a trio.",
         epilog="Commands: " + ", ".join(COMMANDS[:-1]) + ". See the README for examples.",
         allow_abbrev=False,
     )
@@ -125,7 +130,19 @@ def parse(args):
     parser.add_argument("--version", action="version", version=version("ai-trio"))
     engines = parser.add_mutually_exclusive_group()
     for engine in ENGINES:
-        engines.add_argument("--" + engine, dest="engine", action="store_const", const=engine)
+        engines.add_argument(
+            "--" + engine,
+            dest="engine",
+            action="store_const",
+            const=engine,
+            help=f"Use {engine} for all three roles.",
+        )
+    parser.add_argument(
+        "--global",
+        dest="personal",
+        action="store_true",
+        help="With init, create your personal config instead of a repo file.",
+    )
     parser.add_argument(
         "--reviews",
         action="store_true",
@@ -157,6 +174,10 @@ def parse(args):
         parser.error("Use ai-trio trust --full-access or ai-trio trust --standard.")
     if options.reviews and command != "setup":
         parser.error("Use ai-trio setup --reviews.")
+    if options.personal and command != "init":
+        parser.error("Use ai-trio init --global.")
+    if command in ("init", "config") and options.engine:
+        parser.error("Use engine flags when launching a task.")
     if command == "send" and (not words or words[0] not in ROLES):
         parser.error("Use ai-trio send ROLE with a message on standard input.")
     return command, words[0] if words else None, options
@@ -178,10 +199,18 @@ def run(args):
     command, name, opts = parse(args)
     if command in ("review", "annotate"):
         raise TrioError("Put the review or annotate command before its options.")
+    if command == "init":
+        return config.init(opts.personal)
+    if command == "config":
+        return config.show()
     if command in ("setup", "uninstall"):
         return integrations(command == "uninstall", reviews=opts.reviews)
     if command == "doctor":
-        return check_tools([opts.engine or "codex"])
+        if opts.engine:
+            return check_tools([opts.engine])
+        team, _ = config.load()
+        print(team.summary())
+        return check_tools(team)
     peer_command = command in ("whoami", "send", "ensure", "workspace")
     project = Project.discover(os.getenv("AI_TRIO_ROOT") if peer_command else None)
     if command == "trust":
@@ -197,11 +226,15 @@ def run(args):
         print("Open sessions keep their current permissions.")
         return
     if command == "list":
-        for engine in [opts.engine] if opts.engine else ENGINES:
-            for task in project.tasks(engine):
-                print(engine, task.name, ", ".join(sorted(sessions.running(task))) or "closed")
+        for task in project.tasks():
+            if not opts.engine or opts.engine in task.team:
+                print(
+                    task.name,
+                    task.team.summary(),
+                    ", ".join(sorted(sessions.running(task))) or "closed",
+                )
         return
-    engine = opts.engine or "codex"
+    task = None
     adopt = None
     if command in ("whoami", "send", "ensure") or (command == "workspace" and not name):
         me = sessions.identify(project)
@@ -223,31 +256,39 @@ def run(args):
                 print(task.workspace())
                 return
             require(role == "planner", "Only Planner restores this trio.")
-            engine, name = task.engine, task.name
         else:
             require(
-                command == "ensure" and engine == "codex" and os.getenv("CODEX_THREAD_ID"),
+                command == "ensure"
+                and opts.engine in (None, "codex")
+                and os.getenv("CODEX_THREAD_ID"),
                 "No registered role. Start or restore a trio by name.",
             )
             adopt = os.environ["CODEX_THREAD_ID"]
             name = name or "task-" + adopt[-8:]
     if command == "menu":
         name = "task-" + uuid.uuid4().hex[:8]
-    task = Task(project, engine, name or "default")
+    if task is None:
+        task = config.select(project, name or "default", opts.engine)
+    require(
+        not adopt or task.team.planner == "codex",
+        "Only a Codex Planner can adopt a Codex session. Start the configured trio from a shell.",
+    )
     if command == "status":
         return status(task)
     if command == "workspace":
         print(task.workspace())
         return
-    for exe in ("herdr-app", "hc", "cursor-agent" if engine == "cursor" else engine):
-        require(shutil.which(exe), f"Missing {exe}. Run ai-trio doctor --{engine}.")
-    if engine == "cursor":
+    if command == "repair":
+        require(task.path.exists(), "No such saved task.")
+    print(task.team.summary(), flush=True)
+    tools = ["herdr-app", "hc", *("cursor-agent" if e == "cursor" else e for e in task.team)]
+    missing = [exe for exe in dict.fromkeys(tools) if not shutil.which(exe)]
+    require(not missing, f"Missing {', '.join(missing)}. Run ai-trio doctor.")
+    if "cursor" in task.team:
         from .cursor import check_login
 
         check_login(task, menu=command == "menu")
     with lock(project.folder / "lock"):
-        if command == "repair":
-            require(task.path.exists(), "No such saved task.")
         herdr.start(project.root)
         if command == "menu":
             on_ready = herdr.launch_menu(task)

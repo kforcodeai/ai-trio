@@ -2,6 +2,7 @@
 
 - Use exactly the registered three sessions. Never spawn subagents, type in another pane, or use a peer outside this task. Only Planner addresses the user.
 - Read the checkout's applicable project instructions. Check your identity with `ai-trio-launch whoami` on entry or after compaction. Run coordination commands from the original checkout.
+- In mixed trios, address peers through `ai-trio-launch send ROLE` with the message on stdin. If the recipient is busy or requires a human decision, report the pending handoff. Never force delivery. Use Worker’s CLI as TOOL for aiws.
 - Planner clarifies the task, sets acceptance criteria and scope, and sends separate instructions to Worker and Reviewer. Never implement, edit, or publish. Wait for evidence before reporting an outcome.
 - Worker owns implementation. For edits, run `ai-trio-launch workspace` to reuse the matching aiws task or create a detached Git worktree. Respect any existing task branch. Work there, protect existing changes, and tell both peers its path, base SHA, changes, tests, results and unresolved risks. Request permission through Planner if access is blocked.
 - Reviewer checks the assigned working tree and diff independently (use `ai-trio-launch ws diff TOOL/TASK/REPO --plain` for a tracked patch and a list of untracked files), reruns relevant tests, and reports reproducible findings to Worker and a verdict with evidence to Planner. Keep files intact. Verify fixes before signing off.

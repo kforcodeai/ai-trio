@@ -15,7 +15,7 @@ cd "$(aiws path fix-login)"
 
 Edit the checkout in your IDE. In another terminal, run `aiws mon` to watch progress, or `aiws diff fix-login` to review files. You can run both commands from outside a repository.
 
-To use the same checkout with AI Trio, start `ai-trio fix-login` in the **original repository**. Worker runs `ai-trio-launch workspace` to get the existing path. The checkout, tool and task name must match. For a Claude Code trio use `aiws new fix-login --tool claude` and `ai-trio fix-login --claude`. For Cursor, pair `aiws new fix-login --tool cursor` with `ai-trio fix-login --cursor`.
+To use the same checkout with AI Trio, start `ai-trio fix-login` in the **original repository**. Worker runs `ai-trio-launch workspace` to get the existing path. The checkout, Worker CLI and task name must match. With a configured team, `aiws new` uses the saved or configured Worker. Use `--tool` to override it or to select a common Worker across projects with different settings. For a Claude Code trio use `aiws new fix-login --tool claude` and `ai-trio fix-login --claude`. For Cursor, pair `aiws new fix-login --tool cursor` with `ai-trio fix-login --cursor`.
 
 ## Commands
 
@@ -25,7 +25,7 @@ To use the same checkout with AI Trio, start `ai-trio fix-login` in the **origin
 | `aiws mon` | Refresh every three seconds. P, W and R mean the role is open. A dot means closed. A dash means no registered trio. These indicators show session presence, not whether the agent is busy. |
 | `aiws mon --once` | Print a snapshot. Redirecting output does this automatically. Use `--interval 5` to change the refresh period. |
 | `aiws diff [TASK]` | Choose a checkout, then pick files by number. Press q in the pager to return, then q at the prompt to exit. |
-| `aiws new TASK [REPO ...]` | Create or reuse one worktree per repo. The default is Codex and a detached checkout at the reference HEAD. Use `--branch NAME` to create a new branch. |
+| `aiws new TASK [REPO ...]` | Create or reuse one worktree per repo. The default is the configured Worker (otherwise Codex) and a detached checkout at the reference HEAD. Use `--branch NAME` to create a new branch. |
 | `aiws check [REPO ...]` | Detect uncommitted files, unexpected branches and Git operations in progress. |
 | `aiws sync [REPO ...]` | Preview the upstream and update strategy offline. Add `--apply` to fetch and fast-forward eligible checkouts. |
 | `aiws doctor` | Inspect saved configuration, stale Git registrations, missing or orphaned directories and broken compatibility links. No repairs are attempted. |

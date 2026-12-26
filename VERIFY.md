@@ -30,3 +30,9 @@ The Claude Code entry launched three independent processes with the expected arg
 4. With a test note, use Plannotator’s Send action and confirm the original Planner receives the note once. Repeat after restarting Planner. The stale callback must refuse to send. Verify uninstall preserves unrelated keys and menus.
 
 The automated suite uses a local ACP test server. When Plannotator is installed, it also checks reply lookup against isolated Codex and Claude transcripts. Run the steps above to verify authenticated service behavior and interactive delivery.
+
+## Mixed CLIs
+
+1. In a disposable checkout, run `ai-trio init`, `ai-trio config` and `ai-trio doctor`. Confirm that the project file selects Cursor, Codex and Claude Code in role order. Use the **AI Trio** Herdr entry or `ai-trio mixed-demo`.
+2. Check three distinct sessions and the Worker checkout with `ai-trio status mixed-demo`. Send an assignment to both peers, verify each response, and check that an annotation on Reviewer routes back to Planner. A blocked Claude pane must reject a handoff.
+3. Change the file and restore the original task. Confirm the same CLI choices and session IDs. Start a different task and verify the new assignments.

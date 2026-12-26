@@ -12,9 +12,23 @@ import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 
 ROLES = ("planner", "worker", "reviewer")
 ENGINES = ("codex", "claude", "cursor")
+
+
+class Team(NamedTuple):
+    planner: str
+    worker: str
+    reviewer: str
+
+    @classmethod
+    def single(cls, engine):
+        return cls(engine, engine, engine)
+
+    def summary(self):
+        return " · ".join(f"{role.title()} {agent}" for role, agent in self._asdict().items())
 
 
 class TrioError(Exception):
@@ -144,21 +158,64 @@ class Project:
         else:
             path.unlink(missing_ok=True)
 
-    def tasks(self, engine):
-        require(engine in ENGINES, "Unknown agent.")
-        for path in sorted((self.folder / engine).glob("*.json")):
-            yield Task(self, engine, validate(path.stem))
+    def tasks(self, engine=None):
+        require(engine is None or engine in ENGINES, "Unknown agent.")
+        for tool in (engine,) if engine else ENGINES:
+            for path in sorted((self.folder / tool).glob("*.json")):
+                yield Task(self, tool, validate(path.stem))
+
+
+def saved_team(record):
+    if "agents" not in record:
+        return None
+    agents = record["agents"]
+    require(
+        isinstance(agents, dict)
+        and set(agents) == set(ROLES)
+        and all(value in ENGINES for value in agents.values()),
+        "Invalid saved CLI assignments.",
+    )
+    return Team(**agents)
 
 
 @dataclass(frozen=True)
 class Task:
     project: Project
+    # Worktree ownership and the on-disk namespace always follow Worker.
     engine: str
     name: str
+    configured: Team | None = None
 
     def __post_init__(self):
         validate(self.name)
         require(self.engine in ENGINES, "Unknown agent.")
+        if self.path.exists():
+            saved = saved_team(read(self.path))
+            require(
+                self.configured is None or saved == self.configured,
+                "This task already uses different CLIs. Choose a new task name.",
+            )
+            object.__setattr__(self, "configured", saved)
+        require(
+            self.team.worker == self.engine and all(e in ENGINES for e in self.team),
+            "Saved CLI assignments do not match this workspace.",
+        )
+
+    @property
+    def team(self):
+        return self.configured or Team.single(self.engine)
+
+    def agent(self, role):
+        require(role in ROLES, "Unknown role.")
+        return getattr(self.team, role)
+
+    @property
+    def mixed(self):
+        return len(set(self.team)) > 1
+
+    @property
+    def resume_command(self):
+        return f"ai-trio {self.name}" + ("" if self.configured else f" --{self.engine}")
 
     @property
     def path(self):
@@ -166,6 +223,8 @@ class Task:
 
     @property
     def title(self):
+        if self.mixed:
+            return self.name + " · Trio"
         return self.name + {"claude": " · Claude", "cursor": " · Cursor"}.get(self.engine, "")
 
     @property
@@ -182,7 +241,7 @@ class Task:
 
     @property
     def prefix(self):
-        return f"{self.name}-{self.project.key[:10]}"
+        return f"{self.name}-{self.project.key[:10]}" + (f"-{self.engine}" if self.mixed else "")
 
     @property
     def worktree(self):
@@ -196,6 +255,7 @@ class Task:
         require(self.path.name in os.listdir(self.path.parent), "Match the original task's case.")
         saved = read(self.path)
         require(saved["root"] == str(self.project.root), "Saved checkout does not match.")
+        require(saved_team(saved) == self.configured, "CLI assignments changed. Reopen the task.")
         roles = saved["roles"]
         require(
             set(roles) <= set(ROLES) and len(roles) == len(set(roles.values())),
@@ -206,7 +266,12 @@ class Task:
         return roles
 
     def save(self, roles):
-        write(self.path, {"root": str(self.project.root), "roles": roles})
+        record = {"root": str(self.project.root), "roles": roles}
+        if self.configured:
+            record["agents"] = self.team._asdict()
+        if self.path.exists():
+            self.data()  # Do not overwrite a conflicting registration after a concurrent launch.
+        write(self.path, record)
 
     def workspace(self):
         """Create an isolated checkout on demand. Never reset existing work."""

@@ -1,6 +1,6 @@
 """Local text outboxes for Codex sessions using workspace-write permissions.
 
-Only the launcher runs codex queue. Requests cannot select an executable,
+Only the launcher routes to other CLIs. Requests cannot select an executable,
 environment, working directory, command-line flags, or destination UUID.
 """
 
@@ -37,7 +37,7 @@ def active(task):
 
 
 def submit(task, source, dest, message):
-    if task.engine != "codex":
+    if task.agent(source) != "codex":
         return sessions.handoff(task, source, dest, message)
     if not active(task):
         require(task.project.full, "Relay is offline. Restore this task from a shell.")
@@ -97,7 +97,7 @@ def forward(task, ids, role, path):
 def serve(task):
     import fcntl
 
-    require(task.engine == "codex", "Only Codex uses the local relay.")
+    require("codex" in task.team, "Only Codex uses the local relay.")
     ids = task.data()
     with task.path.with_suffix(".relay").open("a") as handle:
         try:
@@ -106,6 +106,8 @@ def serve(task):
             return
         while sessions.running(task) and task.data() == ids:
             for role in ROLES:
+                if task.agent(role) != "codex":
+                    continue
                 for path in outbox(task, role).glob("*.msg"):
                     if re.fullmatch("[0-9a-f]{32}[.]msg", path.name):
                         try:

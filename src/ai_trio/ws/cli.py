@@ -8,6 +8,7 @@ import sys
 from importlib.metadata import version
 from pathlib import Path
 
+from .. import config
 from ..project import TrioError, require
 from . import health, lifecycle, view
 from .store import TOOLS, create, directory, known, reference, root
@@ -42,7 +43,12 @@ def parse(args):
     p = command("new", "Create or reuse task worktrees. Start detached unless --branch is given.")
     p.add_argument("task")
     p.add_argument("repos", nargs="*", metavar="REPO", help="Git paths, default current checkout")
-    p.add_argument("--tool", choices=TOOLS, default=os.getenv("AI_TRIO_ENGINE") or "codex")
+    p.add_argument(
+        "--tool",
+        choices=TOOLS,
+        default=os.getenv("AI_TRIO_WORKER") or os.getenv("AI_TRIO_ENGINE"),
+        help="Worker CLI. Defaults to the saved task or configured Worker.",
+    )
     p.add_argument("--branch", help="Create this new branch in each repository")
     for op, info in [
         ("check", "Check primary checkout cleanliness and default branch"),
@@ -109,6 +115,10 @@ def run(args):
             return health.references(
                 projects, opts.branch, op == "sync", getattr(opts, "apply", False)
             )
+        if op == "new" and not opts.tool:
+            workers = {config.select(p, opts.task).team.worker for p in projects}
+            require(len(workers) == 1, "These repositories use different Workers. Choose --tool.")
+            opts.tool = workers.pop()
         for path in create(
             projects, opts.tool, opts.task, getattr(opts, "branch", None), op == "prepare"
         ):

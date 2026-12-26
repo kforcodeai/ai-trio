@@ -58,7 +58,7 @@ class Client:
     def messages(self):
         chunk = os.read(self.proc.stdout.fileno(), 65536)
         if not chunk:
-            raise ValueError("Cursor Agent disconnected. Reopen the same task with --cursor.")
+            raise ValueError("Cursor Agent disconnected. Reopen the same task.")
         self.buf += chunk
         while b"\n" in self.buf:
             line, self.buf = self.buf.split(b"\n", 1)
@@ -153,11 +153,11 @@ def open_session(task, api, role):
             print("Cursor did not save this unused conversation. Opening a fresh one.", flush=True)
     fresh = api.call("session/new", **params)["sessionId"]
     require(str(uuid.UUID(fresh)) == fresh, "Invalid Cursor session ID.")
-    with lock(task.path.parent / ".registration"):
+    with lock(task.project.folder / ".registration"):
         data = task.data()
         require(data.get(role) == uid, "Cursor role changed during launch.")
         require(
-            not any(fresh in other.data().values() for other in task.project.tasks("cursor")),
+            not any(fresh in other.data().values() for other in task.project.tasks()),
             "Duplicate Cursor session ID.",
         )
         data[role] = fresh
@@ -172,6 +172,8 @@ def processes(task):
     """Only a lock-holding, initialized pane counts as live."""
     result = {}
     for role, uid in task.data().items():
+        if task.agent(role) != "cursor":
+            continue
         try:
             with (task.runtime / (uid + ".pid")).open() as lock:
                 try:
@@ -189,8 +191,9 @@ def processes(task):
 def deliver(task, source, dest, body):
     live = processes(task)
     require(
-        dest in live and (source in live or source == "plannotator" and dest == "planner"),
-        "A Cursor peer is closed. Restore the same task with --cursor.",
+        dest in live
+        and (source in sessions.running(task) or source == "plannotator" and dest == "planner"),
+        f"A Cursor peer is closed. Run {task.resume_command}.",
     )
     folder = task.scratch(dest) / "trio-inbox"
     require(folder.resolve() == folder, "Refusing redirected Cursor mailbox.")
@@ -259,7 +262,7 @@ def interact(task, api, role, uid):
         while len(sessions.running(task)) < 3:
             if time.monotonic() > deadline or api.proc.poll() is not None:
                 print(
-                    "A peer is missing. Run ai-trio " + task.name + " --cursor to restore it.",
+                    f"A peer is missing. Run {task.resume_command} to restore it.",
                     flush=True,
                 )
                 break

@@ -10,6 +10,11 @@ from .project import atomic_write, home, lock, read, require, write
 from .sessions import profile
 
 ENTRIES = {
+    "ai-trio-portable-config": {
+        "name": "AI Trio",
+        "run": ["ai-trio-launch", "menu"],
+        "tile": "#21636B",
+    },
     "ai-trio-portable-cursor": {
         "name": "AI Trio · Cursor",
         "run": ["ai-trio-launch", "menu", "--cursor"],
