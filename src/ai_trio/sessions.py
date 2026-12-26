@@ -6,11 +6,20 @@ import re
 import select
 import shutil
 import subprocess
+import sys
 import time
 import uuid
+from importlib.metadata import version
 from pathlib import Path
 
 from .project import ROLES, TrioError, capture, read, require
+
+ROLE_EFFORT = {"planner": "xhigh", "worker": "high", "reviewer": "high"}
+
+
+def codex_effort(role):
+    effort = ROLE_EFFORT[role]
+    return {"model_reasoning_effort": effort, "plan_mode_reasoning_effort": effort}
 
 
 def profile(engine):
@@ -37,7 +46,7 @@ class CodexClient:
         try:
             self.call(
                 "initialize",
-                clientInfo={"name": "ai_trio", "title": "AI Trio", "version": "0.1.0"},
+                clientInfo={"name": "ai_trio", "title": "AI Trio", "version": version("ai-trio")},
                 capabilities={},
             )
             self.post({"method": "initialized"})
@@ -174,8 +183,13 @@ def prepare(task, adopt=None):
                 "thread/start",
                 cwd=str(root),
                 ephemeral=False,
+                config=codex_effort(role),
                 sandbox="danger-full-access" if full else "workspace-write",
                 approvalPolicy="never" if full else "on-request",
+            )
+            require(
+                result.get("reasoningEffort") == ROLE_EFFORT[role],
+                f"Codex did not select {ROLE_EFFORT[role]} for {role}. Check model support.",
             )
             if full:
                 require(
@@ -218,6 +232,8 @@ def arguments(task, role):
             uid,
             "--name",
             f"{task.prefix}-{role}",
+            "--effort",
+            ROLE_EFFORT[role],
             "--permission-mode",
             "bypassPermissions" if full else "default",
             "--append-system-prompt",
@@ -234,6 +250,11 @@ def arguments(task, role):
         "danger-full-access" if full else "workspace-write",
         "--ask-for-approval",
         "never" if full else "on-request",
+        *[
+            arg
+            for key, value in codex_effort(role).items()
+            for arg in ("-c", key + "=" + json.dumps(value))
+        ],
         "-c",
         "developer_instructions=" + json.dumps(prompt, ensure_ascii=False),
     ]
@@ -251,6 +272,10 @@ def launch(task, role):
     args = arguments(task, role)
     program = shutil.which(args[0])
     require(program, f"Cannot find {args[0]} on PATH in Herdr.")
+    # Herdr may use its login PATH even when launched from an isolated installation.
+    bin_dir = Path(sys.executable).parent
+    if (bin_dir / "ai-trio-launch").is_file():
+        os.environ["PATH"] = os.pathsep.join([str(bin_dir), os.environ.get("PATH", "")])
     os.chdir(task.project.root)
     for key in ("CODEX_THREAD_ID", "CODEX_SESSION_ID", "AI_TRIO_ID"):
         os.environ.pop(key, None)

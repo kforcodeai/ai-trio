@@ -13,6 +13,7 @@ from .project import ENGINES, ROLES, Project, Task, TrioError, capture, lock, re
 from .setup import integrations
 
 COMMANDS = (
+    "ws",
     "setup",
     "uninstall",
     "doctor",
@@ -48,6 +49,7 @@ def check_tools(engines):
                         "--session-id",
                         "--resume",
                         "--permission-mode",
+                        "--effort",
                         "--append-system-prompt",
                     )
                 ):
@@ -63,7 +65,12 @@ def status(task):
     require(roles, f"No saved {task.engine} trio named {task.name} in this checkout.")
     live = sessions.running(task)
     print(f"{task.engine} / {task.name}  {task.project.root}")
-    print("New launches:", "Full Access" if task.project.full else "standard permissions")
+    path = task.worktree
+    if path.is_dir():
+        print("Worker checkout:", path)
+    permissions = "Full Access" if task.project.full else "standard permissions"
+    efforts = ", ".join(f"{role}={sessions.ROLE_EFFORT[role]}" for role in ROLES)
+    print(f"New launches: {permissions} | reasoning effort: {efforts}")
     registered = (
         {item.get("sessionId") for item in sessions.claude_registry()}
         if task.engine == "claude"
@@ -139,6 +146,10 @@ def parse(args):
 def run(args):
     if os.name != "posix":
         raise TrioError("This release needs macOS or Linux with Herdr Desktop.")
+    if args[:1] == ["ws"]:
+        from .ws.cli import run as workspace_command
+
+        return workspace_command(args[1:])
     if args[:1] in (["_open"], ["_finish"], ["_relay"]):
         return invoke_internal(args)
     command, name, opts = parse(args)

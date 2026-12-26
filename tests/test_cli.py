@@ -68,6 +68,46 @@ class CheckoutTests(unittest.TestCase):
         with self.assertRaises(TrioError):
             Project.discover(self.base)
 
+    def test_trio_effort_for_every_role(self):
+        claude = Task(self.project, "claude", "effort")
+        claude.save(ids())
+        self.task.save(ids())
+        for role in ROLES:
+            effort = "xhigh" if role == "planner" else "high"
+            args = sessions.arguments(self.task, role)
+            self.assertIn(f'model_reasoning_effort="{effort}"', args)
+            self.assertIn(f'plan_mode_reasoning_effort="{effort}"', args)
+            args = sessions.arguments(claude, role)
+            self.assertIn("--session-id", args)
+            self.assertEqual(args[args.index("--effort") + 1], effort)
+            history = self.base / ".claude/projects/test" / (claude.data()[role] + ".jsonl")
+            history.parent.mkdir(parents=True, exist_ok=True)
+            history.write_text("{}")
+            args = sessions.arguments(claude, role)
+            self.assertIn("--resume", args)
+            self.assertEqual(args[args.index("--effort") + 1], effort)
+
+    def test_new_codex_threads_select_role_effort(self):
+        starts = {}
+
+        def respond(method, **params):
+            if method == "thread/start":
+                uid = str(uuid.uuid4())
+                starts[uid] = params["config"]
+                return {
+                    "thread": {"id": uid},
+                    "reasoningEffort": params["config"]["model_reasoning_effort"],
+                }
+
+        with patch.object(sessions, "CodexClient") as client:
+            client.return_value.__enter__.return_value.call.side_effect = respond
+            sessions.prepare(self.task)
+        self.assertEqual(len(starts), 3)
+        for role, uid in self.task.data().items():
+            expected = "xhigh" if role == "planner" else "high"
+            self.assertEqual(starts[uid]["model_reasoning_effort"], expected)
+            self.assertEqual(starts[uid]["plan_mode_reasoning_effort"], expected)
+
     def test_permissions_are_local(self):
         self.task.save(ids())
         write(self.root / "trust.json", {"root": str(self.root), "full_access": True})

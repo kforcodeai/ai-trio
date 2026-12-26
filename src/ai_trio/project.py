@@ -35,6 +35,23 @@ def capture(*args, cwd=None, timeout=12, input=None):
     return result.stdout.strip()
 
 
+def git(cwd, *args, timeout=30):
+    # Keep NUL delimiters and whitespace in filenames. Do not inherit a caller's index.
+    env = dict(os.environ, GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0")
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX"):
+        env.pop(key, None)
+    result = subprocess.run(
+        ["git", "--literal-pathspecs", "-C", cwd, *args],
+        check=False,
+        capture_output=True,
+        env=env,
+        timeout=timeout,
+    )
+    if result.returncode:
+        raise TrioError(result.stderr.decode(errors="replace").strip() or f"git {args[0]} failed")
+    return os.fsdecode(result.stdout.removesuffix(b"\n"))
+
+
 def home():
     value = os.environ.get("AI_TRIO_HOME")
     path = Path(value).expanduser() if value else Path.home() / ".local/state/ai-trio"
@@ -87,8 +104,8 @@ class Project:
     @classmethod
     def discover(cls, cwd=None):
         try:
-            root = Path(capture("git", "rev-parse", "--show-toplevel", cwd=cwd)).resolve()
-            git_dir = Path(capture("git", "rev-parse", "--absolute-git-dir", cwd=root)).resolve()
+            root = Path(git(cwd or Path.cwd(), "rev-parse", "--show-toplevel")).resolve()
+            git_dir = Path(git(root, "rev-parse", "--absolute-git-dir")).resolve()
         except TrioError as error:
             raise TrioError("Start AI Trio inside a Git working tree.") from error
         # A replacement clone at the same path must get a new local identity.
@@ -150,7 +167,9 @@ class Task:
 
     @property
     def worktree(self):
-        return self.project.folder / "worktrees" / self.engine / self.name
+        from .ws.store import task_path
+
+        return task_path(self)
 
     def data(self):
         if not self.path.exists():
@@ -173,32 +192,6 @@ class Task:
     def workspace(self):
         """Create an isolated checkout on demand. Never reset existing work."""
         require(set(self.data()) == set(ROLES), "Start the trio first.")
-        path = self.worktree
+        from .ws.store import create
 
-        def common(folder):
-            return Path(
-                capture(
-                    "git", "rev-parse", "--path-format=absolute", "--git-common-dir", cwd=folder
-                )
-            ).resolve()
-
-        with lock(self.project.folder / "lock"):
-            if not path.exists():
-                path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
-                capture(
-                    "git",
-                    "worktree",
-                    "add",
-                    "--detach",
-                    str(path),
-                    "HEAD",
-                    cwd=self.project.root,
-                    timeout=180,
-                )
-            require(
-                not path.is_symlink()
-                and Project.discover(path).root == path
-                and common(path) == common(self.project.root),
-                "The destination is not this task's Git worktree. No files reset.",
-            )
-        return path
+        return create([self.project], self.engine, self.name)[0]

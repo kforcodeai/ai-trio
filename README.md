@@ -1,6 +1,6 @@
 # AI Trio
 
-Open a planner, worker and reviewer in one [Herdr](https://herdr.dev/) tab. Each pane runs a separate interactive Codex CLI or Claude Code session. Give the task to **Planner** and follow the implementation and review as they happen.
+Manage Git worktrees across repositories with [`aiws`](WORKSPACES.md), or open a planner, worker and reviewer in one [Herdr](https://herdr.dev/) tab. Each pane runs a separate interactive Codex CLI or Claude Code session. Give the task to **Planner** and follow the implementation and review as they happen.
 
 ```text
 ┌───────────────────────────┬─────────────────────────┐
@@ -14,15 +14,36 @@ Open a planner, worker and reviewer in one [Herdr](https://herdr.dev/) tab. Each
 
 ## Install
 
-Use a local Git checkout, Python 3.11 or later, [uv](https://docs.astral.sh/uv/), [Herdr Desktop and core](https://herdr.dev/download/), and at least one signed-in agent CLI. Make sure `herdr-app`, `hc`, and `codex` or `claude` are on your shell's PATH.
+Use Python 3.11+, Git and [uv](https://docs.astral.sh/uv/). The workspace commands run on macOS and Linux without Herdr, model credentials or a hosted Git provider. Install from a checkout containing the workspace changes. The original v0.1.0 tag predates `aiws`.
 
 ```sh
-uv tool install 'git+https://github.com/kforcodeai/ai-trio.git@v0.1.0'
+# From this source checkout
+uv tool install .
+aiws --help
+```
+
+If the shell cannot find the command, run `uv tool update-shell` and open a new terminal. If you already have `aiws` or `ai-trio`, preserve them by using a dedicated virtual environment instead (see [Development](#development)). Activate it with `source .venv/bin/activate` in any shell where you want these commands.
+
+## Manage workspaces
+
+```sh
+# In your project
+aiws check
+aiws new fix-login
+aiws mon
+aiws diff fix-login
+```
+
+Use `aiws new fix-login ./api ./web` for a multi-repo task. Each repo gets its own checkout. A trio started with the same name and engine from the original project reuses its worker checkout. [See all workspace commands](WORKSPACES.md), including protected cleanup, collection and fast-forward sync.
+
+## Run interactive trios
+
+Install [Herdr Desktop and core](https://herdr.dev/download/) and at least one signed-in agent CLI. Make sure `herdr-app`, `hc`, and `codex` or `claude` are on your shell's PATH.
+
+```sh
 ai-trio doctor                 # or ai-trio doctor --claude
 ai-trio setup                  # optional menu and skills
 ```
-
-If the shell cannot find the command, run `uv tool update-shell` and open a new terminal. If you already use a different command named `ai-trio`, install this package in a dedicated virtual environment instead of overwriting your launcher.
 
 **Compatibility** · The interactive path was tested on Apple Silicon macOS with Herdr Desktop 0.1.21, hc 0.1.23, Codex CLI 0.178.0 and Claude Code 2.1.351. Linux desktop support is experimental. Native Windows and remote Herdr machines are outside this release. AI Trio has no third-party Python runtime dependencies.
 
@@ -54,11 +75,15 @@ The working agreement assigns implementation to Worker and independent verificat
 | `ai-trio list` | Show saved tasks and open roles for this checkout |
 | `ai-trio status fix-login` | Show role IDs, process status and the policy for new launches |
 | `ai-trio repair fix-login` | Restore an existing task without creating a new task name |
-| `ai-trio workspace fix-login` | Create or reuse the worker's detached Git worktree and print its path |
+| `ai-trio workspace fix-login` | Create or reuse the worker's Git worktree and print its path |
 
 Add `--claude` to operate on the Claude Code version of a task. Choose names up to 48 characters starting with a letter or digit, using letters, digits, dashes and underscores. CLI command names are reserved.
 
-A worker requests a worktree when it needs to edit files. Git creates it at the main checkout's current HEAD. Commit or otherwise preserve work there before removing the worktree. The launcher never automatically resets or removes it. In standard mode, Git operations or worktree access may require a native permission decision. You can also prepare the worktree from a regular shell with the command above.
+A worker requests a worktree when it needs to edit files. It reuses a matching aiws checkout if one exists. Otherwise Git creates a detached worktree at the main checkout's current HEAD. Commit or otherwise preserve work there before removing the worktree. The launcher never automatically resets or removes it. In standard mode, Git operations or worktree access may require a native permission decision. You can also prepare the worktree from a regular shell with the command above.
+
+## Reasoning effort
+
+On launch and resume, the planner requests `xhigh` reasoning. The worker and reviewer request `high`. The same settings apply in Codex Plan mode. Use a model that supports both levels. Existing open or adopted sessions keep their current effort. Higher effort can increase latency and usage.
 
 ## Permissions
 
