@@ -14,14 +14,32 @@ from .store import destination, known, managed, records, registrations, save
 from .view import inventory, label, select
 
 
+def linux_working_directories(processes):
+    # Linux can hide cwd even for individual processes owned by the same user.
+    hidden = False
+    visible = False
+    for process in processes:
+        try:
+            if process.stat().st_uid == os.getuid():
+                path = Path(os.readlink(process / "cwd"))
+                visible = True
+                yield path
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        except PermissionError:
+            hidden = True
+    require(visible, "Cannot check active working directories in /proc.")
+    if hidden:
+        print(
+            "Warning: Linux hid some working directories. Close tools using this checkout.",
+            file=sys.stderr,
+        )
+
+
 def working_directories():
+    yield Path.cwd()
     if sys.platform.startswith("linux") and Path("/proc/self/cwd").exists():
-        for process in Path("/proc").glob("[0-9]*"):
-            try:
-                if process.stat().st_uid == os.getuid():
-                    yield Path(os.readlink(process / "cwd"))
-            except (FileNotFoundError, ProcessLookupError):
-                continue
+        yield from linux_working_directories(Path("/proc").glob("[0-9]*"))
         return
     require(shutil.which("lsof"), "Install lsof to check active working directories.")
     result = subprocess.run(

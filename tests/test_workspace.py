@@ -6,7 +6,7 @@ import shutil
 import tempfile
 import unittest
 import uuid
-from contextlib import chdir, redirect_stdout
+from contextlib import chdir, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -212,6 +212,30 @@ class WorkspaceTests(unittest.TestCase):
         self.run_ws(*args)
         self.assertFalse(p.exists())
         self.assertTrue(git(self.repo, "branch", "--list", "feature"))
+
+    def test_linux_uses_visible_processes_and_warns_about_hidden_cwds(self):
+        p = Path(self.run_ws("new", "busy"))
+        processes = [self.base, self.repo, p]
+        with (
+            patch("os.readlink", side_effect=[PermissionError(), FileNotFoundError(), str(p)]),
+            redirect_stderr(io.StringIO()) as warning,
+        ):
+            dirs = list(lifecycle.linux_working_directories(processes))
+        self.assertEqual(dirs, [p])
+        self.assertIn("hid some working directories", warning.getvalue())
+        with (
+            patch.object(lifecycle, "working_directories", return_value=dirs),
+            self.assertRaisesRegex(TrioError, "Active working directory"),
+        ):
+            self.run_ws("clean", "codex/busy/my app", "--apply")
+        self.assertTrue(p.exists())
+
+    def test_linux_refuses_cleanup_when_no_cwds_are_visible(self):
+        with (
+            patch("os.readlink", side_effect=PermissionError()),
+            self.assertRaisesRegex(TrioError, "Cannot check active working directories"),
+        ):
+            list(lifecycle.linux_working_directories([self.repo]))
 
     def test_detached_unreachable_commit_is_protected(self):
         p = Path(self.run_ws("new", "old"))
