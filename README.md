@@ -1,6 +1,6 @@
 # AI Trio
 
-Manage Git worktrees across repositories with [`aiws`](WORKSPACES.md), or open a planner, worker and reviewer in one [Herdr](https://herdr.dev/) tab. Each pane runs a separate interactive Codex CLI or Claude Code session. Give the task to **Planner** and follow the implementation and review as they happen.
+Manage Git worktrees across repositories with [`aiws`](WORKSPACES.md), or open a planner, worker and reviewer in one [Herdr](https://herdr.dev/) tab. Choose Codex CLI, Claude Code or Cursor Agent. Each pane has its own conversation. Give the task to **Planner** and follow the implementation and review as they happen.
 
 ```text
 ┌───────────────────────────┬─────────────────────────┐
@@ -14,11 +14,10 @@ Manage Git worktrees across repositories with [`aiws`](WORKSPACES.md), or open a
 
 ## Install
 
-Use Python 3.11+, Git and [uv](https://docs.astral.sh/uv/). The workspace commands run on macOS and Linux without Herdr, model credentials or a hosted Git provider. Install from a checkout containing the workspace changes. The original v0.1.0 tag predates `aiws`.
+Use Python 3.11+, Git and [uv](https://docs.astral.sh/uv/). The workspace commands run on macOS and Linux without Herdr, model credentials or a hosted Git provider. Install the current branch for workspace commands and Cursor support. The original v0.1.0 tag predates these features.
 
 ```sh
-# From this source checkout
-uv tool install .
+uv tool install git+https://github.com/kforcodeai/ai-trio.git
 aiws --help
 ```
 
@@ -38,14 +37,14 @@ Use `aiws new fix-login ./api ./web` for a multi-repo task. Each repo gets its o
 
 ## Run interactive trios
 
-Install [Herdr Desktop and core](https://herdr.dev/download/) and at least one signed-in agent CLI. Make sure `herdr-app`, `hc`, and `codex` or `claude` are on your shell's PATH.
+Install [Herdr Desktop and core](https://herdr.dev/download/) and at least one signed-in agent CLI. Make sure `herdr-app`, `hc`, and your chosen agent (`codex`, `claude` or `cursor-agent`) are on your shell's PATH.
 
 ```sh
-ai-trio doctor                 # or ai-trio doctor --claude
+ai-trio doctor                 # add --claude or --cursor for that engine
 ai-trio setup                  # optional menu and skills
 ```
 
-**Compatibility** · The interactive path was tested on Apple Silicon macOS with Herdr Desktop 0.1.21, hc 0.1.23, Codex CLI 0.178.0 and Claude Code 2.1.351. Linux desktop support is experimental. Native Windows and remote Herdr machines are outside this release. AI Trio has no third-party Python runtime dependencies.
+**Compatibility** · The original interactive path was tested on Apple Silicon macOS with Herdr Desktop 0.1.21, hc 0.1.23, Codex CLI 0.178.0 and Claude Code 2.1.351. Linux desktop support is experimental. Native Windows and remote Herdr machines are outside this release. Cursor support is experimental. The CLI handshake and simulated conversations have been tested. Signed-in Cursor operation still needs live verification. AI Trio has no third-party Python runtime dependencies.
 
 ## Start a task
 
@@ -55,9 +54,10 @@ From any directory inside a Git checkout, choose one command.
 ai-trio                       # default Codex trio
 ai-trio fix-login             # named Codex trio
 ai-trio fix-login --claude    # separate Claude Code trio
+ai-trio fix-login --cursor    # separate Cursor trio
 ```
 
-Or open a local Git project in Herdr and select **+ → AI Trio · Codex** or **AI Trio · Claude Code**. Each menu selection starts a fresh task in the current project. Click an existing tab to go back. If Herdr's menu cannot find the program, check that `ai-trio-launch` is on the login shell's PATH.
+Or open a local Git project in Herdr and select **+ → AI Trio · Codex**, **AI Trio · Claude Code** or **AI Trio · Cursor**. Each menu selection starts a fresh task in the current project. Click an existing tab to go back. If Herdr's menu cannot find the program, check that `ai-trio-launch` is on the login shell's PATH.
 
 Complete any native trust, sign-in or onboarding prompts yourself. The launcher focuses Planner. Try a small first request.
 
@@ -77,19 +77,55 @@ The working agreement assigns implementation to Worker and independent verificat
 | `ai-trio repair fix-login` | Restore an existing task without creating a new task name |
 | `ai-trio workspace fix-login` | Create or reuse the worker's Git worktree and print its path |
 
-Add `--claude` to operate on the Claude Code version of a task. Choose names up to 48 characters starting with a letter or digit, using letters, digits, dashes and underscores. CLI command names are reserved.
+Add `--claude` or `--cursor` to select an engine. Use the same flag when restoring a task. Choose names up to 48 characters starting with a letter or digit, using letters, digits, dashes and underscores. CLI command names are reserved.
 
 A worker requests a worktree when it needs to edit files. It reuses a matching aiws checkout if one exists. Otherwise Git creates a detached worktree at the main checkout's current HEAD. Commit or otherwise preserve work there before removing the worktree. The launcher never automatically resets or removes it. In standard mode, Git operations or worktree access may require a native permission decision. You can also prepare the worktree from a regular shell with the command above.
 
+## Cursor
+
+Run `cursor-agent login` once, then `ai-trio doctor --cursor`. The Herdr menu also offers sign-in on first use. If Cursor requires workspace trust, run `cursor-agent` interactively in the project root, review the request yourself and exit before retrying.
+
+The Herdr panes use Cursor Agent’s ACP interface. Enter tasks in Planner after all three roles connect. Each pane supports `/status`, `/cancel` and `/quit`. If a tool asks for permission, read the request in its pane. Enter the displayed code to allow that one action or press Enter to decline. Peer handoffs wait until the current turn finishes.
+
+Restore the task with `ai-trio fix-login --cursor`. An empty conversation that Cursor never saved can get a new ID. If a conversation that received work is missing, the launcher stops. Cursor keeps its own model and permission settings, including when the checkout has Full Access enabled for other engines.
+
+In the Cursor editor, run `/ai-trio` after setup to use the current chat as Planner with two native subagents. This mode needs the editor’s subagent tools. Choose the Herdr menu for three persistent terminal sessions.
+
+## Review with Plannotator
+
+Install [plannotator-tui](https://github.com/plannotator/plannotator-tui/releases) on PATH. From a local trio pane or a shell in the original checkout, inspect routing first with `--check`. An explicit task defaults to Codex. Use the matching engine flag for Claude or Cursor.
+
+```sh
+ai-trio annotate worker --task fix-login --cursor --check
+ai-trio annotate worker --task fix-login --cursor
+ai-trio review diff --task fix-login --cursor
+ai-trio review plan --task fix-login --cursor --file plan.md
+```
+
+For shortcuts, start Herdr once and run `ai-trio setup --reviews`. This adds six commands to the **AI Trio** palette. Setup stops on conflicting keys. On macOS hold **Control + Command** and press a key in a local trio pane.
+
+| Key | CLI equivalent | Opens |
+| --- | --- | --- |
+| P, W, R | `ai-trio annotate planner`, `worker` or `reviewer` | The selected role’s latest completed reply |
+| D | `ai-trio review diff` | Changes in the worker checkout |
+| A | `ai-trio review plan` | Planner’s plan or latest reply |
+| E | `ai-trio review evidence` | Reviewer’s evidence or latest reply |
+
+In the overlay, select text and press `c` to comment, `E` to send notes to the original Planner or `q` to close. Reopen a review if Planner restarted. Comments carry no approval for publishing or other gated actions.
+
+The default diff uses the worker checkout from `aiws`. To review another managed checkout for the same project and engine, use `--worktree PATH` once or save it with `ai-trio review bind --task NAME --worktree PATH`. A changed worker identity or replaced directory invalidates a saved binding.
+
+Role scratch folders live at `$(aiws scratch TOOL TASK)/PROJECT_KEY/ROLE`. The overlay reads `plan.md` from Planner or `evidence.md` from Reviewer when present. You can instead supply `--file PATH`. Cursor saves its last completed reply as Markdown in each role’s folder. Plannotator history stays in Planner’s folder.
+
 ## Reasoning effort
 
-On launch and resume, the planner requests `xhigh` reasoning. The worker and reviewer request `high`. The same settings apply in Codex Plan mode. Use a model that supports both levels. Existing open or adopted sessions keep their current effort. Higher effort can increase latency and usage.
+For Codex and Claude Code, on launch and resume, the planner requests `xhigh` reasoning. The worker and reviewer request `high`. The same settings apply in Codex Plan mode. Use a model that supports both levels. Existing open or adopted sessions keep their current effort. Higher effort can increase latency and usage.
 
 ## Permissions
 
 Standard launches use Codex `workspace-write` with approval `on-request` or Claude Code's `default` mode. Check the actual mode in the agent after startup. A running or adopted session keeps its current permissions.
 
-**Optional Full Access** allows agent commands to run outside the workspace with fewer safeguards. Only opt in yourself in a trusted, isolated environment. The setting applies to future launches and resumptions of both agents in this checkout.
+**Optional Full Access** allows agent commands to run outside the workspace with fewer safeguards. Only opt in yourself in a trusted, isolated environment. The setting applies to future launches and resumptions of Codex and Claude Code in this checkout.
 
 ```sh
 ai-trio trust                  # inspect the checkout policy
@@ -101,14 +137,14 @@ This requests `--sandbox danger-full-access --ask-for-approval never` for Codex 
 
 ## Skills and coordination
 
-- `ai-trio setup` merges two entries into Herdr's `programs.json` and installs the [skill](src/ai_trio/resources/SKILL.md) and [working agreement](src/ai_trio/resources/protocol.md) under `~/.agents/skills/ai-trio` and `~/.claude/skills/ai-trio`. It stops if existing entries or files conflict. Shell launches work without this step.
+- `ai-trio setup` merges three entries into Herdr's `programs.json` and installs the [skill](src/ai_trio/resources/SKILL.md) and [working agreement](src/ai_trio/resources/protocol.md) under `~/.agents/skills/ai-trio` and `~/.claude/skills/ai-trio`. It also installs two editor roles under `~/.cursor/agents`. It stops if existing entries or files conflict. Shell launches work without this step.
 - To reuse an existing Codex session, start `codex --no-daemon` at the Git root in Herdr and invoke `$ai-trio`. Adoption requires a verifiable local writer and may require `lsof` and access to Herdr. If unavailable, use a named shell launch. Adopted sessions may require permission to access their outbox.
-- Codex routes peer text through `codex queue` to registered UUIDs. In standard mode a local helper watches role-specific temporary outboxes and stops when the last role exits. Claude Code uses its native ListAgents and SendMessage tools where available. Peer text never authorizes an action. Treat all roles and local processes running under your account as part of the same trust boundary.
+- Codex routes peer text through `codex queue` to registered UUIDs. In standard mode a local helper watches role-specific temporary outboxes and stops when the last role exits. Claude Code uses its native ListAgents and SendMessage tools where available. Cursor queues handoffs in task-specific inboxes with session and process checks. Peer text never authorizes an action. Treat all roles and local processes running under your account as part of the same trust boundary.
 - The CLI stores IDs, local trust, launcher logs, worktrees and integration metadata under `~/.local/state/ai-trio`. To relocate them, set an absolute `AI_TRIO_HOME` outside your repositories in both shells and Herdr. Agent histories remain in their native profiles. Each checkout, engine and task has its own mapping. Moving a checkout or switching machines starts a separate local identity.
 
 ## Troubleshooting and removal
 
-If a role is starting, check its pane for a native prompt. If it is active in another window, return there. If a menu launch stalls, use `ai-trio list` and rerun its task name from the checkout. The launcher relies on version-sensitive Herdr and agent interfaces. Run `ai-trio doctor` or `ai-trio doctor --claude` after updates.
+If a role is starting, check its pane for a native prompt. If it is active in another window, return there. If a menu launch stalls, use `ai-trio list` and rerun its task name from the checkout. The launcher relies on version-sensitive Herdr and agent interfaces. Run `ai-trio doctor`, `ai-trio doctor --claude` or `ai-trio doctor --cursor` after updates.
 
 To remove the integrations and uninstall the tool, let any running work finish first.
 

@@ -37,6 +37,8 @@ def active(task):
 
 
 def submit(task, source, dest, message):
+    if task.engine != "codex":
+        return sessions.handoff(task, source, dest, message)
     if not active(task):
         require(task.project.full, "Relay is offline. Restore this task from a shell.")
         return sessions.handoff(task, source, dest, message)

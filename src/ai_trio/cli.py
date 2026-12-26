@@ -25,13 +25,16 @@ COMMANDS = (
     "whoami",
     "send",
     "ensure",
+    "review",
+    "annotate",
     "menu",
 )
 
 
 def check_tools(engines):
     errors = []
-    for program in ("git", "hc", "herdr-app", *engines):
+    for engine in ("git", "hc", "herdr-app", *engines):
+        program = "cursor-agent" if engine == "cursor" else engine
         try:
             print(capture(program, "--version").splitlines()[0])
             if program == "codex":
@@ -41,6 +44,8 @@ def check_tools(engines):
                     for flag in ("queue", "--no-daemon", "--sandbox", "--ask-for-approval")
                 ):
                     errors.append("Codex needs queue, --no-daemon and permission flags.")
+            if engine == "cursor" and "ACP" not in capture(program, "acp", "--help"):
+                errors.append("Cursor Agent needs ACP support.")
             if program == "claude":
                 help_text = capture(program, "--help")
                 if not all(
@@ -62,15 +67,18 @@ def check_tools(engines):
 
 def status(task):
     roles = task.data()
-    require(roles, f"No saved {task.engine} trio named {task.name} in this checkout.")
+    require(task.path.exists(), f"No saved {task.engine} trio named {task.name} in this checkout.")
     live = sessions.running(task)
     print(f"{task.engine} / {task.name}  {task.project.root}")
     path = task.worktree
     if path.is_dir():
         print("Worker checkout:", path)
-    permissions = "Full Access" if task.project.full else "standard permissions"
-    efforts = ", ".join(f"{role}={sessions.ROLE_EFFORT[role]}" for role in ROLES)
-    print(f"New launches: {permissions} | reasoning effort: {efforts}")
+    if task.engine == "cursor":
+        print("New launches use Cursor Agent's configured model and permissions.")
+    else:
+        permissions = "Full Access" if task.project.full else "standard permissions"
+        efforts = ", ".join(f"{role}={sessions.ROLE_EFFORT[role]}" for role in ROLES)
+        print(f"New launches: {permissions} | reasoning effort: {efforts}")
     registered = (
         {item.get("sessionId") for item in sessions.claude_registry()}
         if task.engine == "claude"
@@ -93,6 +101,10 @@ def invoke_internal(args):
         "Checkout or agent profile changed. Check your Herdr environment.",
     )
     task = Task(project, engine, name)
+    if action == "_feedback":
+        from .review import feedback
+
+        return feedback(task, arg)
     if action == "_relay":
         return relay.serve(task)
     if action == "_open":
@@ -114,6 +126,11 @@ def parse(args):
     engines = parser.add_mutually_exclusive_group()
     for engine in ENGINES:
         engines.add_argument("--" + engine, dest="engine", action="store_const", const=engine)
+    parser.add_argument(
+        "--reviews",
+        action="store_true",
+        help="With setup, install the optional Herdr review palette and keys.",
+    )
     parser.add_argument("--tabs", action="store_true", help="Use one Herdr tab per role.")
     parser.add_argument(
         "--herdr", action="store_true", help="Explicitly use the default Herdr layout."
@@ -138,6 +155,8 @@ def parse(args):
         parser.error("Unexpected arguments.")
     if (options.full_access or options.standard) and command != "trust":
         parser.error("Use ai-trio trust --full-access or ai-trio trust --standard.")
+    if options.reviews and command != "setup":
+        parser.error("Use ai-trio setup --reviews.")
     if command == "send" and (not words or words[0] not in ROLES):
         parser.error("Use ai-trio send ROLE with a message on standard input.")
     return command, words[0] if words else None, options
@@ -150,11 +169,17 @@ def run(args):
         from .ws.cli import run as workspace_command
 
         return workspace_command(args[1:])
-    if args[:1] in (["_open"], ["_finish"], ["_relay"]):
+    if args[:1] in (["annotate"], ["review"]):
+        from .review import run as review_command
+
+        return review_command(args)
+    if args[:1] in (["_open"], ["_finish"], ["_relay"], ["_feedback"]):
         return invoke_internal(args)
     command, name, opts = parse(args)
+    if command in ("review", "annotate"):
+        raise TrioError("Put the review or annotate command before its options.")
     if command in ("setup", "uninstall"):
-        return integrations(command == "uninstall")
+        return integrations(command == "uninstall", reviews=opts.reviews)
     if command == "doctor":
         return check_tools([opts.engine or "codex"])
     peer_command = command in ("whoami", "send", "ensure", "workspace")
@@ -167,7 +192,7 @@ def run(args):
             project.root,
             "—",
             "Full Access" if project.full else "standard permissions",
-            "for new launches.",
+            "for new Codex and Claude Code launches. Cursor uses its own policy.",
         )
         print("Open sessions keep their current permissions.")
         return
@@ -214,14 +239,18 @@ def run(args):
     if command == "workspace":
         print(task.workspace())
         return
-    for exe in ("herdr-app", "hc", engine):
+    for exe in ("herdr-app", "hc", "cursor-agent" if engine == "cursor" else engine):
         require(shutil.which(exe), f"Missing {exe}. Run ai-trio doctor --{engine}.")
+    if engine == "cursor":
+        from .cursor import check_login
+
+        check_login(task, menu=command == "menu")
     with lock(project.folder / "lock"):
         if command == "repair":
             require(task.path.exists(), "No such saved task.")
         herdr.start(project.root)
         if command == "menu":
-            herdr.launch_menu(task)
+            on_ready = herdr.launch_menu(task)
         else:
             if adopt:
                 binding = herdr.adopted_terminal(adopt, project)
@@ -233,7 +262,7 @@ def run(args):
             status(task)
             print("Send your request to Planner.")
     if command == "menu":
-        sessions.launch(task, "planner")
+        sessions.launch(task, "planner", on_ready=on_ready)
 
 
 def main():

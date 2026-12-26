@@ -21,7 +21,7 @@ ai-trio = "ai_trio.cli:main"
 ai-trio-launch = "ai_trio.cli:main"
 
 [tool.setuptools.package-data]
-ai_trio = ["resources/*.md"]
+ai_trio = ["resources/*.md", "resources/*.js"]
 
 [tool.ruff]
 line-length = 100

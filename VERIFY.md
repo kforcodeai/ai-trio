@@ -4,7 +4,7 @@ Use disposable local repositories with at least one commit. Keep existing work o
 
 | Check | Expected result |
 | --- | --- |
-| Install a clean build and run `ai-trio setup` twice | One pair of menu entries. Existing custom programs remain intact |
+| Install a clean build and run `ai-trio setup` twice | One entry per engine. Existing custom programs remain intact |
 | Start `ai-trio demo` from a nested directory | One repository space, one task tab, three independent session IDs and three interactive terminals. Planner starts focused on the left |
 | Run `ai-trio demo` again | The same UUIDs and process IDs appear. Compare `ai-trio status demo`, `herdr-app ls` and `hc get TERMINAL` |
 | Run `ai-trio demo --tabs`, then `ai-trio demo` | Sessions move to separate tabs, then return to the split without restarting |
@@ -20,3 +20,13 @@ Use disposable local repositories with at least one commit. Keep existing work o
 The development run exercised two disposable Git repositories, including a path with a space. It covered a cold Herdr launch, native program entry commands, Codex identity reuse, tab conversion, missing-worker recovery, worktree reuse, and a round trip through all three Codex roles in both standard and Full Access modes.
 
 The Claude Code entry launched three independent processes with the expected arguments. The test ended at Claude's native trust prompt for the new checkout. Interactive Claude messaging and resumption in the portable build remain unverified. Linux CI exercises the noninteractive suite only.
+
+
+## Cursor and reviews
+
+1. In a disposable project, run `ai-trio doctor --cursor`. Start `ai-trio demo --cursor` and check three distinct IDs with `ai-trio status demo --cursor`. Send a short task to Planner. Verify replies arrive from the correct roles and that a queued handoff cannot answer a permission prompt.
+2. After Worker has completed a turn, exit its pane. Run `ai-trio repair demo --cursor` and verify the same conversation returns. A missing used session must stop recovery. Test an unused role separately.
+3. Run `ai-trio setup --reviews` in a disposable Herdr profile. Check all six shortcuts and palette entries. Compare `ai-trio annotate worker --task demo --cursor --check` with the actual open Worker and Planner. Inspect the worker diff and an explicit Markdown plan.
+4. With a test note, use Plannotator’s Send action and confirm the original Planner receives the note once. Repeat after restarting Planner. The stale callback must refuse to send. Verify uninstall preserves unrelated keys and menus.
+
+The automated suite uses a local ACP test server. When Plannotator is installed, it also checks reply lookup against isolated Codex and Claude transcripts. Run the steps above to verify authenticated service behavior and interactive delivery.

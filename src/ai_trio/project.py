@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROLES = ("planner", "worker", "reviewer")
-ENGINES = ("codex", "claude")
+ENGINES = ("codex", "claude", "cursor")
 
 
 class TrioError(Exception):
@@ -127,7 +127,14 @@ class Project:
     def set_full(self, enabled):
         require(
             not any(
-                os.getenv(k) for k in ("AI_TRIO_ID", "CODEX_THREAD_ID", "CLAUDE_CODE_ENTRYPOINT")
+                os.getenv(k)
+                for k in (
+                    "AI_TRIO_ID",
+                    "CODEX_THREAD_ID",
+                    "CLAUDE_CODE_ENTRYPOINT",
+                    "CURSOR_CONVERSATION_ID",
+                    "AI_TRIO_ENGINE",
+                )
             ),
             "Set trust yourself in a regular shell outside the agent session.",
         )
@@ -159,7 +166,19 @@ class Task:
 
     @property
     def title(self):
-        return self.name if self.engine == "codex" else f"{self.name} · Claude"
+        return self.name + {"claude": " · Claude", "cursor": " · Cursor"}.get(self.engine, "")
+
+    @property
+    def runtime(self):
+        return self.path.with_suffix(".d")
+
+    def scratch(self, role):
+        from .ws.store import directory
+
+        require(role in ROLES, "Unknown role.")
+        folder = directory(self.engine, self.name, "scratch") / self.project.key / role
+        require(folder.resolve() == folder, "Refusing redirected task scratch folder.")
+        return folder
 
     @property
     def prefix(self):

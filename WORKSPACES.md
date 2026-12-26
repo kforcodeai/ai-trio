@@ -15,7 +15,7 @@ cd "$(aiws path fix-login)"
 
 Edit the checkout in your IDE. In another terminal, run `aiws mon` to watch progress, or `aiws diff fix-login` to review files. You can run both commands from outside a repository.
 
-To use the same checkout with AI Trio, start `ai-trio fix-login` in the **original repository**. Worker runs `ai-trio-launch workspace` to get the existing path. The checkout, tool and task name must match. For a Claude Code trio use `aiws new fix-login --tool claude` and `ai-trio fix-login --claude`. Cursor can use `--tool cursor` to group its checkouts. This package launches trios for Codex and Claude Code only.
+To use the same checkout with AI Trio, start `ai-trio fix-login` in the **original repository**. Worker runs `ai-trio-launch workspace` to get the existing path. The checkout, tool and task name must match. For a Claude Code trio use `aiws new fix-login --tool claude` and `ai-trio fix-login --claude`. For Cursor, pair `aiws new fix-login --tool cursor` with `ai-trio fix-login --cursor`.
 
 ## Commands
 

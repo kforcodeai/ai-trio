@@ -9,7 +9,7 @@ from pathlib import Path
 
 from ..project import ENGINES, Project, TrioError, git, home, lock, read, require, validate, write
 
-TOOLS = (*ENGINES, "cursor")
+TOOLS = ENGINES
 
 
 def root():

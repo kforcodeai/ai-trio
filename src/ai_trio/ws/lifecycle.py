@@ -128,7 +128,7 @@ def detect(tree):
         ("codex", sessions.profile("codex") / "worktrees"),
         ("claude", sessions.profile("claude") / "worktrees"),
         ("claude", tree.project.root / ".claude/worktrees"),
-        ("cursor", Path.home() / ".cursor/worktrees"),
+        ("cursor", sessions.profile("cursor") / "worktrees"),
     ):
         if tree.path.is_relative_to(folder):
             return tool

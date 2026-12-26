@@ -117,7 +117,7 @@ def adopted_terminal(uid, project):
     return found[0]
 
 
-def locate(task):
+def locate(task, snapshot=None):
     """Resolve live roles by UUID or a verified adopted writer, never by display title."""
     ids = task.data()
     found = {}
@@ -128,7 +128,11 @@ def locate(task):
         if task.engine == "claude"
         else {}
     )
-    for address, term in terminals().items():
+    if task.engine == "cursor":
+        from .cursor import processes
+
+        pids = processes(task)
+    for address, term in (terminals() if snapshot is None else snapshot).items():
         fg = term.get("foreground") or {}
         args = fg.get("argv") or []
         if not args:
@@ -145,6 +149,8 @@ def locate(task):
                     ["resume", uid] in (args[1:3], args[2:4])
                     or (role == "planner" and owner == adopted)
                 )
+            elif task.engine == "cursor":
+                match = role in pids and pids[role] == fg.get("pid")
             else:
                 match = registry.get(fg.get("pid")) == uid or (
                     Path(args[0]).name == "claude"
@@ -323,7 +329,7 @@ def open_roles(task, tabs=False):
     wait_for(
         lambda: locate(task) == targets and len(sessions.running(task)) == 3,
         "Startup is incomplete. Check the panes for native prompts, then retry the same task.",
-        timeout=30,
+        timeout=90 if task.engine == "cursor" else 30,
     )
     require(len(set(targets.values())) == 3, "Expected three distinct terminals.")
     arrange(task, targets, tabs)
@@ -344,6 +350,12 @@ def launch_menu(task):
     require(not task.path.exists(), "Task name collision. Try again.")
     sessions.prepare(task)
     command("tab.rename", id=pos[address][1], name=task.title)
+    if task.engine == "cursor":
+        return lambda: start_peers(task, address)
+    start_peers(task, address)
+
+
+def start_peers(task, address):
     with task.path.with_suffix(".log").open("w") as log:
         background(internal(task, "_finish", address), task.project.root, log)
 
@@ -352,6 +364,6 @@ def finish_menu(task, address):
     wait_for(
         lambda: locate(task).get("planner") == address and "planner" in sessions.running(task),
         "Cannot identify the menu planner.",
-        timeout=30,
+        timeout=90 if task.engine == "cursor" else 30,
     )
     open_roles(task)
