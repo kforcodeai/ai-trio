@@ -1,0 +1,46 @@
+#!/bin/sh
+# Keep existing CLIs and their absolute paths intact. Only expose the two trio commands.
+set -eu
+umask 077
+repo=$(CDPATH= cd "$(dirname "$0")/.." && pwd -P)
+base="$HOME/.local/share/ai-trio/alongside"
+bin="$base/bin"
+envdir="$base/venv"
+old=$(command -v ai-trio || true)
+
+fail() { printf '%s\n' "$1" >&2; exit 1; }
+command -v uv >/dev/null || fail "Install uv first."
+if [ ! -e "$base" ]; then
+    mkdir -p "$(dirname "$base")"
+    mkdir "$base"
+    touch "$base/.managed"
+fi
+[ ! -L "$base" ] && [ -f "$base/.managed" ] || fail "Unmanaged installation at $base."
+[ ! -L "$bin" ] && [ ! -L "$envdir" ] || fail "Refusing a redirected installation."
+mkdir -p "$bin"
+for name in ai-trio ai-trio-launch; do
+    if [ -e "$bin/$name" ] || [ -L "$bin/$name" ]; then
+        [ "$(readlink "$bin/$name")" = "$envdir/bin/$name" ] || fail "Preserve $bin/$name first."
+    fi
+done
+if [ ! -d "$envdir" ]; then
+    uv venv --no-project --python '>=3.11' "$envdir"
+fi
+uv pip install --python "$envdir/bin/python" --reinstall "$repo"
+for name in ai-trio ai-trio-launch; do
+    [ -L "$bin/$name" ] || ln -s "$envdir/bin/$name" "$bin/$name"
+done
+case "$old" in
+    /*)
+        if [ ! "$old" -ef "$bin/ai-trio" ] &&
+           [ ! -e "$bin/ai-trio-legacy" ] && [ ! -L "$bin/ai-trio-legacy" ]; then
+            ln -s "$old" "$bin/ai-trio-legacy"
+        fi
+        ;;
+esac
+if [ -x "$bin/ai-trio-legacy" ]; then
+    printf 'The previous launcher is available as ai-trio-legacy.\n'
+fi
+printf '%s\n' 'To use this installation in the current shell, run' \
+    'export PATH="$HOME/.local/share/ai-trio/alongside/bin:$PATH"' \
+    'ai-trio --help'

@@ -2,11 +2,14 @@
 
 import argparse
 import os
+import shlex
 import shutil
 import subprocess
 import sys
+import textwrap
 import uuid
 from importlib.metadata import version
+from pathlib import Path
 
 from . import config, herdr, relay, sessions
 from .project import ENGINES, ROLES, Project, Task, TrioError, capture, lock, require, write
@@ -33,7 +36,38 @@ COMMANDS = (
 )
 
 
+QUICK_START = f"""Quick start
+  ai-trio init           Create .ai-trio.toml at the Git root without opening tabs
+  ai-trio init --global  Create a personal default across projects
+  ai-trio config         Show the effective file and role assignments
+  ai-trio doctor         Check the selected CLIs and launcher paths
+  ai-trio my-task        Open or resume a trio in Herdr
+  ai-trio ws --help      Explore workspace commands
+
+Starter file
+{textwrap.indent(config.EXAMPLE.rstrip(), "  ")}
+
+Without a config file, all three roles use Codex."""
+
+
+def check_launchers():
+    """Compare paths only. An older CLI may launch sessions for unknown commands."""
+    folder = Path(sys.executable).parent
+    for name in ("ai-trio", "ai-trio-launch"):
+        installed = folder / name
+        active = shutil.which(name)
+        if not installed.is_file() or (active and installed.samefile(active)):
+            continue
+        location = f"points to {active}" if active else "is missing from PATH"
+        print(
+            f"Warning: {name} {location}. This installation uses {installed}.\n"
+            f"Run {shlex.quote(str(installed))} --help to check this copy.",
+            file=sys.stderr,
+        )
+
+
 def check_tools(engines):
+    check_launchers()
     errors = []
     for engine in ("git", "hc", "herdr-app", *dict.fromkeys(engines)):
         program = "cursor-agent" if engine == "cursor" else engine
@@ -122,8 +156,10 @@ def invoke_internal(args):
 def parse(args):
     parser = argparse.ArgumentParser(
         prog="ai-trio",
-        description="Run ai-trio init to choose CLIs in .ai-trio.toml, then ai-trio TASK to open or restore a trio.",
-        epilog="Commands: " + ", ".join(COMMANDS[:-1]) + ". See the README for examples.",
+        description="Choose a CLI for each role. Open or restore three sessions in Herdr.\n\n"
+        + QUICK_START,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="Commands\n" + textwrap.indent(textwrap.fill(", ".join(COMMANDS[:-1])), "  "),
         allow_abbrev=False,
     )
     parser.add_argument("words", nargs="*", metavar="TASK")

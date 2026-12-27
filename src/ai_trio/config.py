@@ -24,7 +24,15 @@ def project_file(project):
 
 
 def init(personal=False):
-    path = user_file() if personal else project_file(Project.discover())
+    if personal:
+        path = user_file()
+    else:
+        try:
+            path = project_file(Project.discover())
+        except TrioError:
+            raise TrioError(
+                "Run ai-trio init inside a Git checkout, or ai-trio init --global for all projects."
+            ) from None
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     try:
         with path.open("x", encoding="utf-8") as file:
@@ -32,7 +40,7 @@ def init(personal=False):
     except FileExistsError:
         raise TrioError(f"{path} already exists. Edit it or run ai-trio config.") from None
     print(f"Created {path}\n\n{EXAMPLE}")
-    print("Run ai-trio doctor to check the CLIs, then ai-trio <task> to launch.")
+    print("Run ai-trio doctor to check the CLIs, then ai-trio my-task to launch.")
 
 
 def load(project=None):

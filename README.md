@@ -16,12 +16,30 @@ Manage Git worktrees across repositories with [`aiws`](WORKSPACES.md), or open a
 
 Use Python 3.11+, Git and [uv](https://docs.astral.sh/uv/). The workspace commands run on macOS and Linux without Herdr, model credentials or a hosted Git provider. Install the current branch for workspace commands and Cursor support. The original v0.1.0 tag predates these features.
 
+Already have `ai-trio` or `aiws`? [Install alongside it](#keep-an-existing-launcher-or-workspace-manager) to keep your commands. For a fresh install, run
+
 ```sh
 uv tool install git+https://github.com/kforcodeai/ai-trio.git
-aiws --help
+ai-trio --help
 ```
 
-If the shell cannot find the command, run `uv tool update-shell` and open a new terminal. If you already have `aiws` or `ai-trio`, preserve them by using a dedicated virtual environment instead (see [Development](#development)). Activate it with `source .venv/bin/activate` in any shell where you want these commands.
+Look for **Quick start** and `ai-trio init --global` in the help output. If the shell cannot find the command, run `uv tool update-shell` and open a new terminal.
+
+### Keep an existing launcher or workspace manager
+
+If `ai-trio init` opened tabs, an older launcher probably treated `init` as a task name. Check `type -a ai-trio` before retrying. If available, `ai-trio-launch --help` and `ai-trio-launch doctor` let you inspect the portable installation directly. Doctor compares paths without running another copy of the launcher.
+
+To install alongside an existing `ai-trio` or `aiws`, use a dedicated directory. From a clone of this repository, run
+
+```sh
+./scripts/install-alongside
+export PATH="$HOME/.local/share/ai-trio/alongside/bin:$PATH"
+ai-trio --help
+```
+
+The script leaves existing executables, sessions and shell startup files untouched. It links the previous `ai-trio` executable as `ai-trio-legacy` when it finds one on PATH. Use `ai-trio-legacy` for old tasks and `ai-trio ws` for portable worktrees. Your existing `aiws` stays on PATH. If a shell alias or function overrides `ai-trio`, use `ai-trio-launch` directly.
+
+The export applies to this shell. To keep it, add it to your shell profile. To switch back, remove that export and open a fresh shell. To update the isolated installation, rerun the script from the updated checkout.
 
 ## Manage workspaces
 
@@ -41,7 +59,7 @@ Install [Herdr Desktop and core](https://herdr.dev/download/). Put `herdr-app`, 
 
 ## Choose a CLI for each role
 
-Run `ai-trio init` anywhere inside a Git checkout. It creates **`.ai-trio.toml`** at the root with this starting team.
+Run `ai-trio init` anywhere inside a Git checkout. It creates **`.ai-trio.toml`** at the root without opening any tabs. The starter file assigns one CLI to each role.
 
 ```toml
 planner = "cursor"

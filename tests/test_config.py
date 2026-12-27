@@ -6,7 +6,7 @@ import os
 import tempfile
 import unittest
 import uuid
-from contextlib import chdir, redirect_stdout
+from contextlib import chdir, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -57,6 +57,69 @@ class ConfigTests(unittest.TestCase):
         task = config.select(self.project, "login")
         task.save(self.ids)
         return task
+
+    def test_help_and_init_never_launch_sessions(self):
+        with (
+            patch.object(herdr, "start") as start,
+            patch.object(sessions, "prepare") as prepare,
+            patch.object(cursor, "check_login") as login,
+        ):
+            for args in (["--help"], ["init", "--help"], ["config", "-h"]):
+                with self.assertRaises(SystemExit) as result:
+                    cli.run(args)
+                self.assertEqual(result.exception.code, 0)
+            help_text = self.output.getvalue()
+            for key in (
+                "ai-trio init --global",
+                "ai-trio config",
+                "ai-trio doctor",
+                "without opening tabs",
+                *config.EXAMPLE.splitlines(),
+            ):
+                self.assertIn(key, help_text)
+            self.assertFalse(self.file.exists())
+            cli.run(["init"])
+            self.assertEqual(self.file.read_text(), config.EXAMPLE)
+            cli.run(["config"])
+            self.assertFalse(self.project.folder.exists())
+            start.assert_not_called()
+            prepare.assert_not_called()
+            login.assert_not_called()
+
+    def test_init_outside_git_explains_personal_config_without_creating_one(self):
+        with chdir(self.base), self.assertRaisesRegex(TrioError, "ai-trio init --global"):
+            cli.run(["init"])
+        self.assertFalse(config.user_file().exists())
+        self.assertFalse((self.base / ".ai-trio.toml").exists())
+
+    def test_doctor_warns_about_an_older_launcher_without_running_it(self):
+        installed = self.base / "current bin"
+        old = self.base / "previous bin"
+        installed.mkdir()
+        old.mkdir()
+        for name in ("ai-trio", "ai-trio-launch"):
+            file = installed / name
+            file.touch(mode=0o755)
+        shadow = old / "ai-trio"
+        shadow.write_text('#!/bin/sh\ntouch "$HOME/started"\n')
+        shadow.chmod(0o755)
+        with (
+            patch("sys.executable", str(installed / "python")),
+            patch.dict(
+                os.environ, PATH=os.pathsep.join([str(old), str(installed), os.environ["PATH"]])
+            ),
+            redirect_stderr(io.StringIO()) as warning,
+        ):
+            cli.check_launchers()
+            self.assertIn(str(shadow), warning.getvalue())
+            self.assertIn(str(installed / "ai-trio"), warning.getvalue())
+            self.assertNotIn("ai-trio-launch", warning.getvalue())
+            self.assertFalse((self.base / "started").exists())
+            shadow.unlink()
+            shadow.symlink_to(installed / "ai-trio")
+            with redirect_stderr(io.StringIO()) as clean:
+                cli.check_launchers()
+            self.assertEqual(clean.getvalue(), "")
 
     def test_init_and_config_precedence(self):
         self.assertEqual(config.load(), (Team.single("codex"), None))
